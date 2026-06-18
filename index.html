@@ -1,0 +1,1170 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+/* ── Google Fonts ─────────────────────────────────────────────── */
+const FontLoader = () => (
+  <style>{`
+    @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=Kanit:wght@300;400;500;600;700&display=swap');
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body, #root {
+      background: #061A0E;
+      font-family: 'Kanit', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* ── Jungle particle float ── */
+    @keyframes leafFloat {
+      0%   { transform: translateY(0) translateX(0) rotate(0deg) scale(1); opacity: 0; }
+      8%   { opacity: 0.85; }
+      92%  { opacity: 0.6; }
+      100% { transform: translateY(-105vh) translateX(40px) rotate(400deg) scale(0.5); opacity: 0; }
+    }
+    @keyframes vineGrow {
+      0%   { height: 0; opacity: 0; }
+      100% { height: 100%; opacity: 1; }
+    }
+    @keyframes fishSwim {
+      0%,100% { transform: translateX(-12px) translateY(0); }
+      25%      { transform: translateX(6px) translateY(-5px); }
+      50%      { transform: translateX(12px) translateY(0); }
+      75%      { transform: translateX(6px) translateY(5px); }
+    }
+    @keyframes ripple {
+      0%   { transform: scale(1); opacity: 0.6; }
+      100% { transform: scale(3.5); opacity: 0; }
+    }
+    @keyframes pulse {
+      0%,100% { box-shadow: 0 0 0 0 rgba(80,200,120,0.35); }
+      50%      { box-shadow: 0 0 0 14px rgba(80,200,120,0); }
+    }
+
+    /* ── Sticky scroll system ── */
+    .scroll-root {
+      position: relative;
+    }
+
+    /* hero stays sticky while cards pass */
+    .hero-sticky-wrapper {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      z-index: 1;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .hero-sticky-wrapper > * { pointer-events: auto; }
+
+    /* each card section stacks on scroll */
+    .card-section {
+      position: relative;
+      z-index: 10;
+      border-radius: clamp(32px,5vw,56px) clamp(32px,5vw,56px) 0 0;
+      margin-top: -56px;
+      will-change: transform;
+      transition: transform 0.05s linear;
+    }
+
+    .star-btn {
+      background: none; border: none; cursor: pointer;
+      font-size: 1.6rem; line-height: 1; padding: 0 2px;
+      transition: transform 0.15s;
+      color: rgba(135,174,138,0.25);
+    }
+    .star-btn:hover { transform: scale(1.25); }
+    .star-btn.lit { color: #F9E04B; }
+
+    .reserve-input {
+      background: rgba(80,200,120,0.07);
+      border: 1px solid rgba(80,200,120,0.25);
+      border-radius: 10px;
+      color: #D0E8D2;
+      font-family: 'Kanit', sans-serif;
+      font-size: 0.95rem;
+      padding: 10px 14px;
+      width: 100%;
+      outline: none;
+      transition: border 0.2s;
+    }
+    .reserve-input:focus { border-color: rgba(80,200,120,0.7); }
+    .reserve-input option { background: #0B2E18; }
+
+    .menu-tab {
+      flex-shrink: 0;
+      border-radius: 999px;
+      padding: 7px 18px;
+      font-family: 'Kanit', sans-serif;
+      font-weight: 500;
+      font-size: clamp(0.72rem,1.2vw,0.9rem);
+      cursor: pointer;
+      transition: all 0.2s;
+      border: 1px solid rgba(45,122,79,0.25);
+      background: #EEF7EE;
+      color: #2D7A4F;
+    }
+    .menu-tab.active {
+      background: linear-gradient(135deg,#2D7A4F,#50C878);
+      color: white;
+      border-color: transparent;
+      box-shadow: 0 4px 14px rgba(80,200,120,0.35);
+    }
+
+    .nav-link {
+      color: #87AE8A; font-weight: 500; text-transform: uppercase;
+      letter-spacing: 0.1em; font-size: clamp(0.75rem,1.2vw,1.1rem);
+      text-decoration: none; transition: color 0.2s, opacity 0.2s;
+    }
+    .nav-link:hover { color: #50C878; opacity: 0.85; }
+
+    .fish-swim { display:inline-block; animation: fishSwim 3s ease-in-out infinite; }
+    .ripple-dot {
+      display:inline-block; width:11px; height:11px; border-radius:50%;
+      background:rgba(100,200,255,0.55); position:relative; flex-shrink:0;
+    }
+    .ripple-dot::after {
+      content:''; position:absolute; inset:0; border-radius:50%;
+      background:rgba(100,200,255,0.4);
+      animation: ripple 1.9s ease-out infinite;
+    }
+
+    /* fade-in on scroll */
+    .fade-up { opacity: 0; transform: translateY(28px); transition: opacity 0.65s ease, transform 0.65s ease; }
+    .fade-up.visible { opacity: 1; transform: translateY(0); }
+
+    /* card sticky scale effect */
+    .sticky-card {
+      position: sticky;
+      top: 0;
+    }
+  `}</style>
+);
+
+/* ── Jungle Particles ──────────────────────────────────────────── */
+const LEAF_EMOJIS = ['🍃','🌿','🍀','🌱','🎋','🌾'];
+const Particles = () => {
+  const items = useRef(
+    Array.from({ length: 22 }, (_, i) => ({
+      id: i,
+      left: `${Math.random() * 100}%`,
+      size: Math.random() * 16 + 10,
+      delay: Math.random() * 18,
+      duration: Math.random() * 14 + 10,
+      emoji: LEAF_EMOJIS[Math.floor(Math.random() * LEAF_EMOJIS.length)],
+    }))
+  ).current;
+
+  return (
+    <div style={{ position:'fixed', inset:0, pointerEvents:'none', zIndex:0, overflow:'hidden' }}>
+      {items.map(p => (
+        <div key={p.id} style={{
+          position: 'absolute',
+          left: p.left, bottom: '-30px',
+          fontSize: `${p.size}px`,
+          opacity: 0,
+          animationName: 'leafFloat',
+          animationDuration: `${p.duration}s`,
+          animationDelay: `${p.delay}s`,
+          animationTimingFunction: 'linear',
+          animationIterationCount: 'infinite',
+        }}>{p.emoji}</div>
+      ))}
+    </div>
+  );
+};
+
+/* ── FadeUp observer ──────────────────────────────────────────── */
+const FadeUp = ({ children, delay = 0, style = {}, className = '' }) => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const obs = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { el.classList.add('visible'); obs.disconnect(); }
+    }, { threshold: 0.1, rootMargin: '0px 0px -30px 0px' });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={`fade-up ${className}`}
+      style={{ transitionDelay: `${delay}s`, ...style }}>
+      {children}
+    </div>
+  );
+};
+
+/* ── CTA Button ───────────────────────────────────────────────── */
+const CTAButton = ({ children, onClick, style = {}, dark = false }) => (
+  <button onClick={onClick} style={{
+    background: dark
+      ? 'linear-gradient(123deg,#083D20 7%,#1A6B3C 40%,#2D7A4F 80%,#50C878 100%)'
+      : 'linear-gradient(123deg,#083D20 7%,#2D7A4F 40%,#50C878 80%,#D4A017 100%)',
+    boxShadow: '0 4px 16px rgba(80,200,120,0.35), inset 2px 2px 8px rgba(135,174,138,0.18)',
+    outline: '2px solid rgba(80,200,120,0.5)', outlineOffset: '-3px',
+    borderRadius: 9999, border: 'none', cursor: 'pointer', color: 'white',
+    fontFamily: 'Kanit, sans-serif', fontWeight: 600,
+    textTransform: 'uppercase', letterSpacing: '0.15em',
+    padding: 'clamp(10px,1.2vw,16px) clamp(28px,3.5vw,48px)',
+    fontSize: 'clamp(0.7rem,1vw,0.95rem)',
+    transition: 'opacity 0.2s, transform 0.2s',
+    ...style,
+  }}
+    onMouseEnter={e => { e.currentTarget.style.opacity='0.85'; e.currentTarget.style.transform='scale(1.04)'; }}
+    onMouseLeave={e => { e.currentTarget.style.opacity='1'; e.currentTarget.style.transform='scale(1)'; }}
+  >{children}</button>
+);
+
+/* ── HERO SECTION ─────────────────────────────────────────────── */
+const HeroSection = () => {
+  const [scrolled, setScrolled] = useState(0);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const parallax = scrolled * 0.35;
+
+  return (
+    <div className="hero-sticky-wrapper">
+      {/* ── Background video with parallax ── */}
+      <div style={{ position:'absolute', inset:0, overflow:'hidden', zIndex:0 }}>
+        <video
+          autoPlay muted loop playsInline
+          style={{
+            position:'absolute', top:'50%', left:'50%',
+            transform:`translate(-50%, calc(-50% + ${parallax}px))`,
+            minWidth:'100%', minHeight:'115%',
+            width:'auto', height:'auto',
+            objectFit:'cover',
+            transition:'transform 0.05s linear',
+            willChange:'transform',
+          }}
+        >
+          <source src="/2026-06-18_01_51_51.mp4" type="video/mp4" />
+        </video>
+        {/* Emerald colour-grade overlay */}
+        <div style={{
+          position:'absolute', inset:0,
+          background:`
+            linear-gradient(180deg, rgba(6,26,14,0.55) 0%, rgba(6,26,14,0.25) 50%, rgba(6,26,14,0.82) 100%),
+            radial-gradient(ellipse at 15% 20%, rgba(45,122,79,0.30) 0%, transparent 55%),
+            radial-gradient(ellipse at 85% 75%, rgba(26,107,60,0.22) 0%, transparent 50%)
+          `,
+        }} />
+      </div>
+
+      {/* Decorative vines */}
+      <div style={{ position:'absolute', top:0, left:'3%', width:2, background:'linear-gradient(to bottom, transparent, rgba(45,122,79,0.3), transparent)', height:'100%', pointerEvents:'none', zIndex:1 }} />
+      <div style={{ position:'absolute', top:0, right:'3%', width:2, background:'linear-gradient(to bottom, transparent, rgba(45,122,79,0.25), transparent)', height:'100%', pointerEvents:'none', zIndex:1 }} />
+
+      {/* Navbar */}
+      <nav style={{
+        position: 'relative', zIndex: 10,
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        flexWrap: 'wrap', gap: 8,
+        padding: 'clamp(16px,2.5vw,28px) clamp(20px,4vw,48px) 0',
+      }}>
+        <span style={{
+          fontFamily: "'Playfair Display', serif", fontWeight: 700,
+          color: '#50C878', fontSize: 'clamp(1rem,2vw,1.4rem)',
+          letterSpacing: '0.05em',
+        }}>🌿 FFC</span>
+        <div style={{ display:'flex', gap:'clamp(14px,2.5vw,36px)', flexWrap:'wrap' }}>
+          {['Mascot','Sections','Menu','Reserve','Reviews','Contact'].map(l => (
+            <a key={l} href={`#${l.toLowerCase()}`} className="nav-link">{l}</a>
+          ))}
+        </div>
+      </nav>
+
+      {/* Main heading */}
+      <div style={{
+        position: 'absolute', inset: 0, zIndex: 2,
+        display: 'flex', flexDirection: 'column',
+        justifyContent: 'center',
+        padding: 'clamp(20px,4vw,60px) clamp(20px,4vw,48px)',
+        pointerEvents: 'none',
+      }}>
+        <div style={{ overflow: 'hidden' }}>
+          <h1 style={{
+            fontFamily: "'Playfair Display', serif",
+            fontWeight: 900, letterSpacing: '-0.01em', lineHeight: 0.92,
+            fontSize: 'clamp(9vw,12vw,12vw)',
+            background: 'linear-gradient(160deg,#B2C9B4 0%,#50C878 40%,#2D7A4F 100%)',
+            WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text',
+            transform: `translateY(${-scrolled * 0.08}px)`,
+            transition: 'transform 0.05s linear',
+          }}>
+            Forest Feast<br/>Café
+          </h1>
+        </div>
+
+        <p style={{
+          color: '#87AE8A', fontWeight: 300, textTransform: 'uppercase',
+          letterSpacing: '0.1em', fontSize: 'clamp(0.65rem,1.2vw,1rem)',
+          marginTop: 'clamp(12px,2vw,24px)', maxWidth: 360, lineHeight: 1.6,
+          opacity: Math.max(0, 1 - scrolled / 300),
+          pointerEvents: 'auto',
+        }}>
+          Nature's embrace · Flavours to remember<br/>An experience unlike any other
+        </p>
+
+        <div style={{
+          marginTop: 'clamp(16px,2.5vw,32px)',
+          opacity: Math.max(0, 1 - scrolled / 300),
+          pointerEvents: 'auto',
+        }}>
+          <CTAButton onClick={() => document.getElementById('reserve')?.scrollIntoView({ behavior:'smooth' })}>
+            Book a Table
+          </CTAButton>
+        </div>
+      </div>
+
+      {/* Center emblem */}
+      <div style={{
+        position: 'absolute', right: 'clamp(32px,6vw,100px)', top: '50%',
+        transform: `translateY(calc(-50% + ${scrolled * 0.12}px))`,
+        zIndex: 3, pointerEvents: 'none',
+        transition: 'transform 0.05s linear',
+      }}>
+        <div style={{
+          width: 'clamp(160px,22vw,340px)', height: 'clamp(160px,22vw,340px)',
+          borderRadius: '50%',
+          background: 'radial-gradient(circle at 38% 35%, rgba(80,200,120,0.28) 0%, rgba(6,26,14,0.92) 70%)',
+          border: '2px solid rgba(80,200,120,0.32)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: 'clamp(3.5rem,8vw,8rem)',
+          boxShadow: '0 0 80px rgba(80,200,120,0.12), inset 0 0 40px rgba(80,200,120,0.07)',
+          animation: 'pulse 3s ease-in-out infinite',
+        }}>🌿</div>
+      </div>
+
+      {/* Scroll hint */}
+      <div style={{
+        position: 'absolute', bottom: 'clamp(16px,3vw,32px)', left: '50%',
+        transform: 'translateX(-50%)',
+        opacity: Math.max(0, 1 - scrolled / 200),
+        zIndex: 5, pointerEvents:'none',
+        display: 'flex', flexDirection:'column', alignItems:'center', gap: 6,
+      }}>
+        <span style={{ color:'#50C878', fontSize:'0.7rem', letterSpacing:'0.15em', textTransform:'uppercase' }}>Scroll</span>
+        <div style={{ width:1, height:40, background:'linear-gradient(to bottom, #50C878, transparent)' }} />
+      </div>
+    </div>
+  );
+};
+
+/* ── MARQUEE ──────────────────────────────────────────────────── */
+const WORDS = [
+  '🌿 Forest Feast Café','🐟 Marine Lounge','🎉 Party Hall','☕ Classic Sitting',
+  '🌊 Fish Pedicure','🍃 Nature Vibes','🌺 Pure Serenity','🦋 Fresh Air',
+  '🎋 Bamboo Breeze','🌙 Evening Magic','🍵 Herbal Sips','🌳 Under the Canopy',
+];
+const MarqueeSection = () => {
+  const ref = useRef(null);
+  const [off, setOff] = useState(0);
+  useEffect(() => {
+    const fn = () => {
+      if (!ref.current) return;
+      const top = ref.current.getBoundingClientRect().top + window.scrollY;
+      setOff((window.scrollY - top + window.innerHeight) * 0.28);
+    };
+    window.addEventListener('scroll', fn, { passive:true }); fn();
+    return () => window.removeEventListener('scroll', fn);
+  }, []);
+  const row1 = [...WORDS,...WORDS,...WORDS];
+  const row2 = [...WORDS.slice(6),...WORDS.slice(6),...WORDS.slice(6)];
+  const bgs = ['rgba(8,28,16,0.92)','rgba(10,38,22,0.9)','rgba(6,24,14,0.92)','rgba(12,42,24,0.9)','rgba(9,34,19,0.92)'];
+  const tile = (bg) => ({
+    minWidth:270, height:72, borderRadius:14, background:bg, flexShrink:0,
+    display:'flex', alignItems:'center', justifyContent:'center',
+    color:'#B8D9BA', fontFamily:"'Kanit',sans-serif", fontWeight:600,
+    fontSize:'clamp(0.85rem,1.4vw,1.1rem)', letterSpacing:'0.04em',
+    border:'1px solid rgba(80,200,120,0.18)',
+  });
+  return (
+    <div ref={ref} style={{ padding:'clamp(40px,6vw,80px) 0 20px', overflow:'hidden', position:'relative', zIndex:1 }}>
+      <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+        <div style={{ display:'flex', gap:10, transform:`translateX(${off-180}px)`, willChange:'transform' }}>
+          {row1.map((w,i) => <div key={i} style={tile(bgs[i%bgs.length])}>{w}</div>)}
+        </div>
+        <div style={{ display:'flex', gap:10, transform:`translateX(${-(off-180)}px)`, willChange:'transform' }}>
+          {row2.map((w,i) => <div key={i} style={tile(bgs[(i+2)%bgs.length])}>{w}</div>)}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ── MASCOT / GORILLA ─────────────────────────────────────────── */
+const MOODS = {
+  happy:   { face:'😄', label:'Happy',   text:'"Welcome to my jungle kitchen, friend! Every dish I serve is made with wild love and forest magic. Sit down — you\'re in good hands!" 🌿' },
+  hungry:  { face:'🤤', label:'Hungry',  text:'"Ooooh the Paneer Satay is calling my name today… Have you tried our Chef Special? I guard the recipe with my life!" 🍢' },
+  cool:    { face:'😎', label:'Cool',    text:'"Saturday? BOGO pizza. You heard me. Buy one, get one free. Don\'t thank me — thank the jungle." 🍕' },
+  excited: { face:'🤩', label:'Excited', text:'"The Marine Lounge just got a new fish family! Dip your feet, let them work their magic. Absolute peak relaxation." 🐟' },
+  sleepy:  { face:'😴', label:'Sleepy',  text:'"Post-lunch nap hours… but the Classic Sitting is still open, 10 tables, zero stress, all vibes. Just don\'t wake me." ☕' },
+};
+
+const MascotSection = () => {
+  const [mood, setMood] = useState('happy');
+  const m = MOODS[mood];
+  return (
+    <section id="mascot" style={{
+      position:'relative', zIndex:1,
+      padding:'clamp(60px,8vw,120px) clamp(20px,5vw,48px)',
+      background:'linear-gradient(180deg, #061A0E 0%, #071A0F 100%)',
+    }}>
+      {/* Ambient glow */}
+      <div style={{
+        position:'absolute', top:'50%', left:'50%', transform:'translate(-50%,-50%)',
+        width:'clamp(280px,55vw,720px)', height:'clamp(280px,55vw,720px)',
+        borderRadius:'50%',
+        background:'radial-gradient(circle, rgba(45,122,79,0.1) 0%, transparent 68%)',
+        pointerEvents:'none',
+      }}/>
+
+      <div style={{ maxWidth:'72rem', margin:'0 auto', display:'flex', flexDirection:'column', alignItems:'center', gap:'clamp(24px,4vw,52px)' }}>
+        <FadeUp>
+          <div style={{ display:'flex', alignItems:'center', gap:14 }}>
+            <span style={{ height:1, width:'clamp(32px,6vw,80px)', background:'rgba(80,200,120,0.3)', display:'block' }}/>
+            <span style={{ color:'#50C878', textTransform:'uppercase', letterSpacing:'0.2em', fontSize:'0.78rem', fontWeight:600 }}>Meet the Boss</span>
+            <span style={{ height:1, width:'clamp(32px,6vw,80px)', background:'rgba(80,200,120,0.3)', display:'block' }}/>
+          </div>
+        </FadeUp>
+
+        <FadeUp delay={0.1} style={{ width:'100%' }}>
+          <div style={{ display:'flex', gap:'clamp(24px,4vw,60px)', alignItems:'center', flexWrap:'wrap', justifyContent:'center' }}>
+            {/* Gorilla avatar (emoji placeholder since no image) */}
+            <div style={{ position:'relative', flexShrink:0 }}>
+              <div style={{
+                position:'absolute', inset:-16, borderRadius:'clamp(20px,4vw,36px)',
+                background: mood==='cool'
+                  ? 'radial-gradient(circle, rgba(212,160,23,0.22) 0%, transparent 70%)'
+                  : 'radial-gradient(circle, rgba(80,200,120,0.18) 0%, transparent 70%)',
+                transition:'background 0.5s', pointerEvents:'none',
+              }}/>
+              {/* Mood badge */}
+              <div style={{
+                position:'absolute', top:-14, right:-14, zIndex:10,
+                width:54, height:54, borderRadius:'50%',
+                background: mood==='cool'
+                  ? 'linear-gradient(135deg,#3D2A00,#D4A017)'
+                  : 'linear-gradient(135deg,#083D20,#2D7A4F)',
+                border:`3px solid ${mood==='cool' ? 'rgba(212,160,23,0.7)' : 'rgba(80,200,120,0.6)'}`,
+                display:'flex', alignItems:'center', justifyContent:'center',
+                fontSize:'1.6rem', transition:'all 0.3s',
+                boxShadow:`0 4px 18px ${mood==='cool' ? 'rgba(212,160,23,0.4)' : 'rgba(80,200,120,0.35)'}`,
+              }}>{m.face}</div>
+
+              {/* Photo placeholder */}
+              <div style={{
+                width:'clamp(200px,26vw,360px)', height:'clamp(220px,29vw,400px)',
+                borderRadius:'clamp(20px,3.5vw,32px)',
+                border:`3px solid ${mood==='cool' ? 'rgba(212,160,23,0.5)' : 'rgba(80,200,120,0.4)'}`,
+                boxShadow: mood==='cool'
+                  ? '0 0 60px rgba(212,160,23,0.2), 0 20px 60px rgba(0,0,0,0.6)'
+                  : '0 0 60px rgba(80,200,120,0.15), 0 20px 60px rgba(0,0,0,0.5)',
+                background: mood==='cool'
+                  ? 'radial-gradient(145deg at 35% 30%, rgba(100,70,0,0.4), rgba(6,26,14,0.95))'
+                  : 'radial-gradient(145deg at 35% 30%, rgba(45,122,79,0.25), rgba(6,26,14,0.95))',
+                display:'flex', alignItems:'center', justifyContent:'center',
+                fontSize:'clamp(5rem,12vw,9rem)',
+                position:'relative', overflow:'hidden',
+                transition:'border 0.4s, box-shadow 0.4s',
+              }}>
+                🦍
+                <div style={{
+                  position:'absolute', bottom:0, left:0, right:0, height:'38%',
+                  background: mood==='cool'
+                    ? 'linear-gradient(to top, rgba(20,12,0,0.9), transparent)'
+                    : 'linear-gradient(to top, rgba(6,26,14,0.88), transparent)',
+                }}/>
+                <span style={{
+                  position:'absolute', bottom:12, left:14,
+                  background: mood==='cool' ? 'rgba(100,70,0,0.9)' : 'rgba(20,60,22,0.9)',
+                  color:'white', borderRadius:999, padding:'3px 12px',
+                  fontSize:'0.68rem', fontWeight:600, letterSpacing:'0.12em', textTransform:'uppercase',
+                  border:`1px solid ${mood==='cool' ? 'rgba(212,160,23,0.55)' : 'rgba(80,200,120,0.45)'}`,
+                }}>
+                  {mood==='cool' ? '😎 The Boss' : '🌿 Head Chef'}
+                </span>
+              </div>
+            </div>
+
+            {/* Text */}
+            <div style={{ maxWidth:460, flex:1 }}>
+              <h2 style={{ fontFamily:"'Playfair Display',serif", fontWeight:900, color:'#D0E8D2', fontSize:'clamp(2rem,5vw,3.8rem)', lineHeight:1.05, marginBottom:4 }}>Gorilla</h2>
+              <p style={{ color:'#50C878', fontWeight:600, letterSpacing:'0.12em', textTransform:'uppercase', fontSize:'0.82rem', marginBottom:20 }}>
+                Head Chef & Café Mascot · Forest Feast Café
+              </p>
+
+              {/* Speech bubble */}
+              <div key={mood} style={{
+                background:'rgba(8,28,16,0.95)',
+                border:'1px solid rgba(80,200,120,0.28)',
+                borderRadius:'0 20px 20px 20px',
+                padding:'clamp(12px,2vw,22px) clamp(14px,2.5vw,26px)',
+                marginBottom:22, position:'relative',
+                animation:'fadeIn 0.4s ease',
+              }}>
+                <div style={{
+                  position:'absolute', top:-1, left:-1,
+                  width:0, height:0,
+                  borderRight:'13px solid rgba(80,200,120,0.28)',
+                  borderBottom:'13px solid transparent',
+                }}/>
+                <p style={{ color:'#87AE8A', lineHeight:1.75, fontSize:'clamp(0.88rem,1.5vw,1.02rem)', fontStyle:'italic' }}>
+                  {m.text}
+                </p>
+              </div>
+
+              {/* Mood selector */}
+              <p style={{ color:'#87AE8A', opacity:0.55, fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:10 }}>Change Gorilla's mood</p>
+              <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+                {Object.entries(MOODS).map(([key,val]) => (
+                  <button key={key} onClick={()=>setMood(key)} style={{
+                    background: mood===key ? 'rgba(80,200,120,0.22)' : 'rgba(8,28,16,0.7)',
+                    border:`1px solid ${mood===key ? 'rgba(80,200,120,0.55)' : 'rgba(80,200,120,0.18)'}`,
+                    borderRadius:999, padding:'5px 14px', cursor:'pointer',
+                    color: mood===key ? '#87AE8A' : '#5a9e5e',
+                    fontFamily:"'Kanit',sans-serif", fontSize:'0.82rem', fontWeight:500,
+                    transition:'all 0.2s',
+                  }}>{val.face} {val.label}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </FadeUp>
+
+        {/* Fun stats */}
+        <FadeUp delay={0.2} style={{ width:'100%' }}>
+          <div style={{ display:'flex', gap:'clamp(12px,2.5vw,28px)', flexWrap:'wrap', justifyContent:'center' }}>
+            {[
+              {icon:'🍳', stat:'200+', label:'Dishes Mastered'},
+              {icon:'🌿', stat:'∞', label:'Forest Vibes Given'},
+              {icon:'⭐', stat:'4.9', label:'Jungle Rating'},
+              {icon:'🐟', stat:'1000+', label:'Happy Feet Served'},
+            ].map(({icon,stat,label}) => (
+              <div key={label} style={{
+                background:'rgba(8,28,16,0.75)', border:'1px solid rgba(80,200,120,0.16)',
+                borderRadius:18, padding:'clamp(12px,1.8vw,22px) clamp(16px,2.5vw,32px)',
+                textAlign:'center', minWidth:100,
+              }}>
+                <div style={{ fontSize:'clamp(1.3rem,2.2vw,1.9rem)', marginBottom:4 }}>{icon}</div>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontWeight:700, color:'#50C878', fontSize:'clamp(1.1rem,1.9vw,1.7rem)' }}>{stat}</div>
+                <div style={{ color:'#87AE8A', opacity:0.55, fontSize:'0.7rem', textTransform:'uppercase', letterSpacing:'0.08em' }}>{label}</div>
+              </div>
+            ))}
+          </div>
+        </FadeUp>
+      </div>
+    </section>
+  );
+};
+
+/* ── ABOUT SECTION ────────────────────────────────────────────── */
+const AboutSection = () => (
+  <section id="about" style={{
+    minHeight:'65vh', position:'relative', display:'flex', alignItems:'center', justifyContent:'center',
+    padding:'clamp(60px,8vw,120px) clamp(20px,5vw,48px)', zIndex:1,
+    background:'linear-gradient(180deg,#071A0F 0%,#061A0E 100%)',
+  }}>
+    {/* Corner leaves */}
+    {[{top:'8%',left:'clamp(8px,4vw,40px)',emoji:'🌿',size:'clamp(60px,9vw,120px)',x:-60},{top:'8%',right:'clamp(8px,4vw,40px)',emoji:'🌺',size:'clamp(60px,9vw,120px)',x:60},{bottom:'8%',left:'clamp(16px,7vw,70px)',emoji:'🦋',size:'clamp(50px,7vw,100px)',x:-60},{bottom:'8%',right:'clamp(16px,7vw,70px)',emoji:'🎋',size:'clamp(50px,7vw,100px)',x:60}].map((d,i) => (
+      <FadeUp key={i} style={{ position:'absolute', ...Object.fromEntries(Object.entries(d).filter(([k])=>['top','bottom','left','right'].includes(k))), zIndex:2, opacity:0.13 }}>
+        <span style={{ fontSize:d.size }}>{d.emoji}</span>
+      </FadeUp>
+    ))}
+
+    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:'clamp(24px,4vw,48px)', position:'relative', zIndex:3 }}>
+      <FadeUp>
+        <h2 style={{
+          fontFamily:"'Playfair Display',serif", fontWeight:900, lineHeight:1,
+          letterSpacing:'-0.01em', textAlign:'center',
+          fontSize:'clamp(2.4rem,9vw,100px)',
+          background:'linear-gradient(160deg,#B2C9B4 0%,#50C878 40%,#2D7A4F 100%)',
+          WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', backgroundClip:'text',
+        }}>Our World</h2>
+      </FadeUp>
+      <FadeUp delay={0.15}>
+        <p style={{
+          color:'#87AE8A', fontWeight:400, textAlign:'center',
+          lineHeight:1.8, maxWidth:560,
+          fontSize:'clamp(0.9rem,1.7vw,1.15rem)',
+        }}>
+          Nestled in nature's lap, Forest Feast Café is where every corner tells a story. From our sparkling Marine Lounge where fish give you the most unique pedicure, to our lively Party Hall and serene Classic Sitting — every visit is an escape into wonder.
+        </p>
+      </FadeUp>
+      <FadeUp delay={0.25}>
+        <CTAButton onClick={() => document.getElementById('sections')?.scrollIntoView({ behavior:'smooth' })}>
+          Explore Sections
+        </CTAButton>
+      </FadeUp>
+    </div>
+  </section>
+);
+
+/* ── SECTIONS ─────────────────────────────────────────────────── */
+const SECTIONS_DATA = [
+  {
+    num:'01', name:'Party Hall', emoji:'🎉', price:'₹800 / hour', seats:'4 Seats',
+    desc:'Host your celebrations in our lush forest-themed Party Hall. Perfect for intimate gatherings, birthday parties, and special occasions. Comes with festive lighting, a dedicated host, and a magical ambiance your guests will never forget.',
+    color:'#D4A017', accent:'rgba(212,160,23,0.12)', border:'rgba(212,160,23,0.28)',
+    tags:['Festive Lights','Dedicated Host','Customisable Decor'],
+  },
+  {
+    num:'02', name:'Marine Lounge', emoji:'🐟', price:'₹200 / table', seats:'4 Tables',
+    desc:'The most unique experience in town — dip your feet in crystal-clear water while tiny fish gently nibble away for a natural pedicure. Unwind completely as nature does the work. Bliss, pure and simple.',
+    color:'#29B6F6', accent:'rgba(41,182,246,0.08)', border:'rgba(41,182,246,0.28)',
+    tags:['Fish Pedicure','Water Dipping','Relaxation Zone'],
+    special:true,
+  },
+  {
+    num:'03', name:'Classic Sitting', emoji:'☕', price:'Standard Pricing', seats:'10 Tables',
+    desc:'Our beloved Classic Sitting area offers a tranquil forest setting with 10 beautifully arranged tables. Ideal for a relaxed meal, a quiet chat over coffee, or a family outing surrounded by greenery and birdsong.',
+    color:'#50C878', accent:'rgba(80,200,120,0.08)', border:'rgba(80,200,120,0.28)',
+    tags:['10 Tables','Forest View','All-Day Dining'],
+  },
+];
+
+const SectionsSection = () => (
+  <section id="sections" className="card-section" style={{
+    background:'rgba(6,26,14,0.98)',
+    padding:'clamp(56px,7vw,120px) clamp(20px,5vw,48px) clamp(72px,9vw,150px)',
+  }}>
+    <FadeUp>
+      <h2 style={{
+        fontFamily:"'Playfair Display',serif", fontWeight:900, textTransform:'uppercase',
+        textAlign:'center', color:'#D0E8D2', lineHeight:1, letterSpacing:'-0.01em',
+        fontSize:'clamp(2.4rem,9vw,110px)', marginBottom:'clamp(44px,5.5vw,88px)',
+      }}>Our Sections</h2>
+    </FadeUp>
+    <div style={{ maxWidth:'72rem', margin:'0 auto', display:'flex', flexDirection:'column', gap:'clamp(22px,3.5vw,36px)' }}>
+      {SECTIONS_DATA.map((s,i) => (
+        <FadeUp key={s.num} delay={i*0.1}>
+          <div style={{
+            background:s.accent, border:`1px solid ${s.border}`,
+            borderRadius:'clamp(18px,2.8vw,30px)',
+            padding:'clamp(22px,3.2vw,44px)',
+            display:'flex', alignItems:'flex-start', gap:'clamp(14px,2.8vw,34px)', flexWrap:'wrap',
+          }}>
+            <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:8, flexShrink:0 }}>
+              <span style={{ fontWeight:900, color:s.color, lineHeight:1, fontSize:'clamp(1.9rem,5.5vw,72px)', fontFamily:"'Playfair Display',serif" }}>{s.num}</span>
+              <span style={{ fontSize:'clamp(1.9rem,4.5vw,50px)' }}>{s.emoji}</span>
+            </div>
+            <div style={{ flex:1, minWidth:200, paddingTop:'clamp(4px,1vw,10px)' }}>
+              <div style={{ display:'flex', alignItems:'baseline', gap:14, flexWrap:'wrap', marginBottom:8 }}>
+                <p style={{ fontWeight:700, textTransform:'uppercase', color:'#D0E8D2', fontSize:'clamp(1.1rem,2.3vw,2rem)', fontFamily:"'Playfair Display',serif" }}>{s.name}</p>
+                {s.special && <span style={{ background:'rgba(41,182,246,0.18)', color:'#29B6F6', borderRadius:999, padding:'2px 12px', fontSize:'0.72rem', fontWeight:600, letterSpacing:'0.1em', textTransform:'uppercase' }}>Unique Experience</span>}
+              </div>
+              <p style={{ fontWeight:300, lineHeight:1.7, color:'#87AE8A', fontSize:'clamp(0.84rem,1.4vw,1.05rem)', maxWidth:'48rem', marginBottom:14 }}>{s.desc}</p>
+              {s.special && (
+                <div style={{ marginBottom:14, display:'flex', alignItems:'center', gap:10 }}>
+                  <span className="fish-swim" style={{ fontSize:'1.6rem' }}>🐟</span>
+                  <div className="ripple-dot"/>
+                  <span style={{ color:'#A8E6FF', fontSize:'0.8rem', fontWeight:500 }}>Dip your feet · Let the fish work their magic</span>
+                </div>
+              )}
+              <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+                {s.tags.map(tag => (
+                  <span key={tag} style={{
+                    background:'rgba(135,174,138,0.07)', border:`1px solid ${s.border}`,
+                    color:s.color, borderRadius:999, padding:'3px 14px',
+                    fontSize:'clamp(0.68rem,1vw,0.82rem)', fontWeight:500, letterSpacing:'0.05em',
+                  }}>{tag}</span>
+                ))}
+              </div>
+            </div>
+            <div style={{
+              background:'rgba(0,0,0,0.35)', border:`2px solid ${s.color}`,
+              borderRadius:18, padding:'clamp(12px,1.8vw,22px) clamp(14px,2.3vw,26px)',
+              textAlign:'center', flexShrink:0, minWidth:120,
+            }}>
+              <p style={{ color:'#87AE8A', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:6 }}>Pricing</p>
+              <p style={{ color:s.color, fontWeight:700, fontSize:'clamp(0.95rem,1.8vw,1.3rem)', fontFamily:"'Playfair Display',serif" }}>{s.price}</p>
+              <p style={{ color:'#D0E8D2', fontSize:'0.78rem', opacity:0.7, marginTop:6 }}>{s.seats}</p>
+            </div>
+          </div>
+        </FadeUp>
+      ))}
+    </div>
+  </section>
+);
+
+/* ── MENU ─────────────────────────────────────────────────────── */
+const MENU_CATEGORIES = [
+  { id:'snacks', label:'🍟 Snacks', items:[['French Fries','99'],['Masala French Fries','109'],['Cheese Garlic Bread','139'],['Chilli Cheese Toast','179'],['Veg. Cheese Croquettes','189'],['Paneer Cheese Balls','189'],['Paneer Finger Fries','199'],['Cheese Balls','209'],['Cheese Nuggets','219'],['Cheese Pocket','229'],['Dahi ke Sholey','139'],['Spiral Potato','89'],['Veg Lollipop','79'],['Loaded Lollipop','119']] },
+  { id:'soup', label:'🍲 Soup', items:[['Tomato Soup','99'],['Sweet Corn Soup','109'],['Hot n Sour Soup','109'],['Veg Clear Soup','119'],['Lemon Coriander Soup','129'],['Corn Coriander Soup','129'],['Peas and Ginger Soup','129'],['Mix Mushroom Soup','139'],['Broccoli Soup','149']] },
+  { id:'wrap', label:'🌯 Wraps & Tacos', items:[['Veg. Wrap','129'],['Aloo Wrap','119'],['Paneer Mustard Wrap','149'],['Mushroom Wrap','149'],['Paneer Cheese Wrap','169'],['Mexican Wrap','159'],['Paneer Tikka Wrap','169'],['Veg. Taco','129'],['Paneer Taco','169']] },
+  { id:'burger', label:'🍔 Burgers', items:[['Veg. Burger','69'],['Veg. Cheese Burger','89'],['Veg. Crispy Burger','99'],['Paneer Tikka Burger','109'],['Paneer Crispy Burger','119'],['Mexican Burger','129'],['Chef Special Burger','149']] },
+  { id:'sandwich', label:'🥪 Sandwiches', items:[['Veg. Grill Sandwich','149'],['Quesadilla Sandwich','169'],['Club Sandwich','179'],['Paneer Tikka Sandwich','189'],['Cheese Club Sandwich','199'],['Chef Special Sandwich','209'],['Bombay Grill Sandwich','219']] },
+  { id:'pizza', label:'🍕 Pizza', note:'Small / Medium', items:[['Capsicum Pizza','139/209'],['Onion Pizza','139/209'],['Sweet Corn Pizza','149/219'],['Veg. Pizza','159/239'],['Spicy Touch Pizza','169/249'],['Mexican Pizza','169/259'],['Farm House Pizza','179/279'],['Paneer Tikka Pizza','179/299'],['Veg. Kulhad Pizza','139'],['Paneer Kulhad Pizza','169'],['Lasagna Pizza','199/319'],['Customer Choice Pizza','239/329']] },
+  { id:'pasta', label:'🍝 Pasta', items:[['Red Sauce Pasta','169'],['White Sauce Pasta','179'],['Mix Sauce Pasta','189'],['Peri Peri Pasta','199'],['Kulhad Pasta','189'],['Customer Choice Pasta','239']] },
+  { id:'momos', label:'🥟 Momos', items:[['Steam Momos','139'],['Fried Momos','159'],['Veg. Afghani Momos','159'],['Paneer Momos','169'],['Paneer Afghani Momos','179'],['Paneer Crunchy Momos','189'],['Taiwan Momos','199'],['Handi Cheese Momos','219']] },
+  { id:'rice', label:'🍚 Rice', items:[['Veg. Fried Rice','159'],['Veg. Schezwan Rice','169'],['Hong Kong Rice','199'],['Veg. Manchurian Rice','209'],['Veg. Triple Rice','229'],['Combination Rice','229'],['Singapuri Rice','239'],['Bon Chilli Garlic Rice','249']] },
+  { id:'noodles', label:'🍜 Noodles', items:[['Veg. Noodles','159'],['Schezwan Noodles','169'],['Hakka Noodles','179'],['Hong Kong Noodles','189'],['Singapuri Noodles','199'],['Bon Chilli Garlic Noodles','209'],['Paneer Noodles','219']] },
+  { id:'starters', label:'🔥 Starters', items:[['Chilli Potato','169'],['Veg. Manchurian Dry','179'],['Honey Chilli Potato','179'],['Corn Salt n Pepper','189'],['Veg. Crispy','199'],['Baby Corn Mushroom Chilli','199'],['Paneer Crispy','219'],['Paneer Chilli','229'],['Chef Special Paneer Satay','259'],['Chinese Platter','349']] },
+  { id:'chaap', label:'🍢 Chaap', note:'Half / Full', items:[['Tandoori Chaap','130/250'],['Malai Chaap','130/250'],['Irani Chaap','130/250'],['Afgani Chaap','130/250'],['Banjara Chaap','130/250'],['Achari Chaap','130/250'],['Golden Fried Chaap','149/289'],['Chilli Chaap','149/289'],['Paneer Tikka','149/299'],['Paneer Malai Tikka','159/299']] },
+  { id:'drinks', label:'🥤 Drinks', items:[['Cold Drink','49'],['Fruit Juice','69'],['Red Bull','149']] },
+  { id:'hotcoffee', label:'☕ Hot Coffee', items:[['Hot Coffee','59'],['Irish Coffee','79'],['Hazel Nut Coffee','89'],['Caramel Hot Coffee','89']] },
+  { id:'coldcoffee', label:'🧋 Cold Coffee', items:[['Classic Cold Coffee','89'],['Irish Cold Coffee','109'],['Hazel Nut Cold Coffee','119'],['Chocolate Cold Coffee','119'],['Caramel Cold Coffee','119']] },
+  { id:'tea', label:'🍵 Tea', items:[['Tea','39'],['Green Tea','69'],['Lemon Ice Tea','79'],['Peach Ice Tea','89'],['Special Kulhad Tea','69']] },
+  { id:'shakes', label:'🥛 Shakes', items:[['Vanilla','119'],['Strawberry','119'],['Mango','129'],['Banana','129'],['Butterscotch','139'],['Chocolate','149'],['Oreo','149'],['Kitkat','149'],['Banana Hazel Nut','159']] },
+  { id:'mojito', label:'🍹 Mojito', items:[['Mint','119'],['Kiwi','129'],['Cucumber','129'],['Water Melon','129'],['Green Apple','139'],['Blue Lagoon','149'],['Pink Lemonade','159'],['Peach and Rose','169'],['Margarita','169']] },
+  { id:'saturday', label:'🎉 Saturday BOGO Pizza', note:'Buy One Get One Free · Saturdays only', special:true, items:[['Farm Love','209/319'],['Italian Delight','209/319'],['Paneer Tikka','219/349'],['Mushroom Tikka','219/349']] },
+];
+
+const MenuSection = () => {
+  const [tab, setTab] = useState('snacks');
+  const [search, setSearch] = useState('');
+  const cat = MENU_CATEGORIES.find(c => c.id === tab);
+  const filtered = search.trim()
+    ? MENU_CATEGORIES.flatMap(c => c.items.filter(([n]) => n.toLowerCase().includes(search.toLowerCase())).map(item => ({ item, catLabel:c.label })))
+    : null;
+
+  return (
+    <section id="menu" className="card-section" style={{
+      background:'#FFFFFF',
+      padding:'clamp(56px,7vw,120px) clamp(20px,5vw,40px)',
+    }}>
+      <FadeUp>
+        <h2 style={{ fontFamily:"'Playfair Display',serif", fontWeight:900, textAlign:'center', color:'#0A1A0F', lineHeight:1, letterSpacing:'-0.01em', fontSize:'clamp(2.4rem,9vw,110px)', marginBottom:8 }}>Our Menu</h2>
+        <p style={{ textAlign:'center', color:'#2D7A4F', fontStyle:'italic', fontSize:'clamp(0.88rem,1.4vw,1.05rem)', marginBottom:'clamp(28px,3.8vw,52px)' }}>Count the Mornings not the Calories…</p>
+      </FadeUp>
+
+      <FadeUp delay={0.1}>
+        <div style={{ maxWidth:480, margin:'0 auto clamp(24px,3.5vw,44px)' }}>
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="🔍 Search any dish…" style={{
+            width:'100%', padding:'11px 20px', borderRadius:999,
+            border:'2px solid rgba(45,122,79,0.28)',
+            fontFamily:"'Kanit',sans-serif", fontSize:'0.95rem',
+            background:'#EEF7EE', color:'#0A1A0F', outline:'none', transition:'border 0.2s',
+          }}
+            onFocus={e=>e.target.style.borderColor='#50C878'}
+            onBlur={e=>e.target.style.borderColor='rgba(45,122,79,0.28)'}
+          />
+        </div>
+      </FadeUp>
+
+      {search.trim() ? (
+        <FadeUp delay={0.05}>
+          <div style={{ maxWidth:'72rem', margin:'0 auto' }}>
+            {filtered.length === 0
+              ? <p style={{ textAlign:'center', color:'#888', padding:40 }}>No items found for "{search}"</p>
+              : <>
+                  <p style={{ color:'#2D7A4F', marginBottom:18, fontWeight:500 }}>{filtered.length} item{filtered.length!==1?'s':''} found</p>
+                  <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))', gap:10 }}>
+                    {filtered.map(({item:[name,price],catLabel},i) => (
+                      <div key={i} style={{ background:'#EEF7EE', border:'1px solid rgba(45,122,79,0.13)', borderRadius:13, padding:'12px 16px', display:'flex', justifyContent:'space-between', alignItems:'center', gap:10 }}>
+                        <div>
+                          <p style={{ color:'#0A1A0F', fontWeight:500, fontSize:'0.92rem' }}>{name}</p>
+                          <p style={{ color:'#50C878', fontSize:'0.72rem', opacity:0.7 }}>{catLabel}</p>
+                        </div>
+                        <span style={{ color:'#2D7A4F', fontWeight:700, fontFamily:"'Playfair Display',serif", fontSize:'0.95rem', whiteSpace:'nowrap' }}>₹{price}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+            }
+          </div>
+        </FadeUp>
+      ) : (
+        <>
+          <FadeUp delay={0.12}>
+            <div style={{ display:'flex', gap:8, overflowX:'auto', paddingBottom:8, maxWidth:'72rem', margin:'0 auto clamp(22px,3vw,36px)', scrollbarWidth:'none' }}>
+              {MENU_CATEGORIES.map(c => (
+                <button key={c.id} className={`menu-tab${tab===c.id?' active':''}`} onClick={()=>setTab(c.id)}>{c.label}</button>
+              ))}
+            </div>
+          </FadeUp>
+
+          {cat && (
+            <FadeUp delay={0.05}>
+              <div style={{ maxWidth:'72rem', margin:'0 auto' }}>
+                {cat.note && (
+                  <div style={{
+                    display:'inline-flex', alignItems:'center', gap:8,
+                    background: cat.special ? 'rgba(212,160,23,0.1)' : 'rgba(80,200,120,0.07)',
+                    border:`1px solid ${cat.special ? 'rgba(212,160,23,0.32)' : 'rgba(80,200,120,0.18)'}`,
+                    borderRadius:999, padding:'4px 16px',
+                    color: cat.special ? '#D4A017' : '#2D7A4F',
+                    fontSize:'0.78rem', fontWeight:500, marginBottom:18,
+                  }}>{cat.special ? '🎉' : 'ℹ️'} {cat.note}</div>
+                )}
+                <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))', gap:9 }}>
+                  {cat.items.map(([name,price],i) => (
+                    <div key={i} style={{
+                      background: cat.special ? 'rgba(212,160,23,0.05)' : '#EEF7EE',
+                      border:`1px solid ${cat.special ? 'rgba(212,160,23,0.18)' : 'rgba(45,122,79,0.1)'}`,
+                      borderRadius:13, padding:'13px 16px',
+                      display:'flex', justifyContent:'space-between', alignItems:'center', gap:10,
+                    }}>
+                      <p style={{ color:'#0A1A0F', fontWeight:400, fontSize:'clamp(0.8rem,1.3vw,0.93rem)', lineHeight:1.4 }}>{name}</p>
+                      <span style={{ color: cat.special ? '#D4A017' : '#2D7A4F', fontWeight:700, fontFamily:"'Playfair Display',serif", fontSize:'clamp(0.88rem,1.4vw,1rem)', whiteSpace:'nowrap', flexShrink:0 }}>₹{price}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </FadeUp>
+          )}
+        </>
+      )}
+
+      <FadeUp delay={0.25}>
+        <div style={{
+          maxWidth:'72rem', margin:'clamp(32px,4vw,52px) auto 0',
+          background:'linear-gradient(135deg,rgba(45,122,79,0.07),rgba(80,200,120,0.04))',
+          border:'1px solid rgba(80,200,120,0.18)', borderRadius:18, padding:'clamp(16px,2.2vw,26px)',
+          display:'flex', alignItems:'center', gap:14, flexWrap:'wrap',
+        }}>
+          <span style={{ fontSize:'1.9rem' }}>🏺</span>
+          <div>
+            <p style={{ color:'#2D7A4F', fontWeight:600, fontSize:'0.95rem' }}>Customers Choice Kulhad Items</p>
+            <p style={{ color:'#555', fontSize:'0.82rem' }}>Any item can be made in a Kulhad as per your choice. Ask your server!</p>
+          </div>
+        </div>
+      </FadeUp>
+    </section>
+  );
+};
+
+/* ── RESERVATION ──────────────────────────────────────────────── */
+const ReservationSection = () => {
+  const [form, setForm] = useState({ name:'',phone:'',date:'',time:'',section:'',guests:'',note:'' });
+  const [submitted, setSubmitted] = useState(false);
+  const change = e => setForm(f=>({...f,[e.target.name]:e.target.value}));
+  const submit = () => {
+    if (!form.name || !form.phone || !form.date || !form.section) return;
+    setSubmitted(true);
+    setTimeout(()=>setSubmitted(false), 5000);
+    setForm({ name:'',phone:'',date:'',time:'',section:'',guests:'',note:'' });
+  };
+
+  return (
+    <section id="reserve" className="card-section" style={{
+      background:'#FFFFFF',
+      padding:'clamp(56px,7vw,120px) clamp(20px,5vw,40px)',
+    }}>
+      <FadeUp>
+        <h2 style={{ fontFamily:"'Playfair Display',serif", fontWeight:900, textTransform:'uppercase', textAlign:'center', color:'#0A1A0F', lineHeight:1, letterSpacing:'-0.01em', fontSize:'clamp(2.4rem,9vw,110px)', marginBottom:14 }}>Reserve</h2>
+        <p style={{ textAlign:'center', color:'#2D7A4F', fontWeight:400, fontSize:'clamp(0.88rem,1.5vw,1.05rem)', marginBottom:'clamp(36px,4.5vw,68px)' }}>Book your perfect spot at Forest Feast Café</p>
+      </FadeUp>
+
+      <FadeUp delay={0.12}>
+        <div style={{
+          maxWidth:620, margin:'0 auto',
+          background:'#EEF7EE', border:'1px solid rgba(45,122,79,0.18)',
+          borderRadius:'clamp(18px,2.8vw,30px)', padding:'clamp(24px,3.5vw,48px)',
+        }}>
+          {submitted ? (
+            <div style={{ textAlign:'center', padding:'40px 0' }}>
+              <div style={{ fontSize:'4rem', marginBottom:14 }}>🌿</div>
+              <h3 style={{ fontFamily:"'Playfair Display',serif", color:'#2D7A4F', fontSize:'1.5rem', fontWeight:700, marginBottom:8 }}>Reservation Received!</h3>
+              <p style={{ color:'#50C878', fontSize:'0.95rem' }}>We'll confirm via call shortly. See you at the café!</p>
+            </div>
+          ) : (
+            <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
+              <label style={{ color:'#2D7A4F', fontSize:'0.76rem', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.08em' }}>Your Name *</label>
+              <input className="reserve-input" name="name" value={form.name} onChange={change} placeholder="Full name" style={{ background:'white', border:'1px solid rgba(45,122,79,0.22)', color:'#0A1A0F' }}/>
+
+              <label style={{ color:'#2D7A4F', fontSize:'0.76rem', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.08em', marginTop:4 }}>Phone *</label>
+              <input className="reserve-input" name="phone" value={form.phone} onChange={change} placeholder="98960 23011" style={{ background:'white', border:'1px solid rgba(45,122,79,0.22)', color:'#0A1A0F' }}/>
+
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+                <div>
+                  <label style={{ color:'#2D7A4F', fontSize:'0.76rem', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:6 }}>Date *</label>
+                  <input className="reserve-input" type="date" name="date" value={form.date} onChange={change} style={{ background:'white', border:'1px solid rgba(45,122,79,0.22)', color:'#0A1A0F' }}/>
+                </div>
+                <div>
+                  <label style={{ color:'#2D7A4F', fontSize:'0.76rem', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:6 }}>Time</label>
+                  <input className="reserve-input" type="time" name="time" value={form.time} onChange={change} style={{ background:'white', border:'1px solid rgba(45,122,79,0.22)', color:'#0A1A0F' }}/>
+                </div>
+              </div>
+
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+                <div>
+                  <label style={{ color:'#2D7A4F', fontSize:'0.76rem', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:6 }}>Section *</label>
+                  <select className="reserve-input" name="section" value={form.section} onChange={change} style={{ background:'white', border:'1px solid rgba(45,122,79,0.22)', color: form.section?'#0A1A0F':'#aaa' }}>
+                    <option value="">Choose section</option>
+                    <option value="Party Hall">🎉 Party Hall – ₹800/hr</option>
+                    <option value="Marine Lounge">🐟 Marine Lounge – ₹200/table</option>
+                    <option value="Classic Sitting">☕ Classic Sitting</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ color:'#2D7A4F', fontSize:'0.76rem', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.08em', display:'block', marginBottom:6 }}>Guests</label>
+                  <input className="reserve-input" name="guests" value={form.guests} onChange={change} placeholder="No. of guests" style={{ background:'white', border:'1px solid rgba(45,122,79,0.22)', color:'#0A1A0F' }}/>
+                </div>
+              </div>
+
+              <label style={{ color:'#2D7A4F', fontSize:'0.76rem', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.08em', marginTop:4 }}>Special Request</label>
+              <textarea className="reserve-input" name="note" value={form.note} onChange={change} rows={3} placeholder="Any special arrangements…" style={{ background:'white', border:'1px solid rgba(45,122,79,0.22)', color:'#0A1A0F', resize:'vertical' }}/>
+
+              <CTAButton onClick={submit} style={{ width:'100%', textAlign:'center', marginTop:6 }}>
+                Confirm Reservation 🌿
+              </CTAButton>
+            </div>
+          )}
+        </div>
+      </FadeUp>
+    </section>
+  );
+};
+
+/* ── REVIEWS ──────────────────────────────────────────────────── */
+const INIT_REVIEWS = [
+  { name:'Priya S.', rating:5, text:'The marine lounge is absolutely one of a kind! The fish pedicure was so relaxing. Will definitely come back!', date:'June 2026' },
+  { name:'Arjun K.', rating:5, text:"Booked the Party Hall for my wife's birthday. The ambiance, the staff, everything was 10/10. Best café in the area!", date:'May 2026' },
+  { name:'Meena R.', rating:4, text:'Classic sitting area is very peaceful. Great food, lovely greenery all around. Perfect for a lazy Sunday lunch.', date:'May 2026' },
+];
+
+const Stars = ({ value, onChange }) => (
+  <div style={{ display:'flex', gap:2 }}>
+    {[1,2,3,4,5].map(s => (
+      <button key={s} className={`star-btn${s<=value?' lit':''}`} onClick={()=>onChange&&onChange(s)}>★</button>
+    ))}
+  </div>
+);
+
+const ReviewsSection = () => {
+  const [reviews, setReviews] = useState(INIT_REVIEWS);
+  const [form, setForm] = useState({ name:'', rating:0, text:'' });
+  const [submitted, setSubmitted] = useState(false);
+  const avg = (reviews.reduce((a,r)=>a+r.rating,0)/reviews.length).toFixed(1);
+  const submit = () => {
+    if (!form.name || !form.rating || !form.text) return;
+    setReviews(r=>[{...form, date:'Just now'},...r]);
+    setForm({ name:'', rating:0, text:'' });
+    setSubmitted(true);
+    setTimeout(()=>setSubmitted(false), 3000);
+  };
+
+  return (
+    <section id="reviews" className="card-section" style={{
+      background:'rgba(6,26,14,0.99)',
+      padding:'clamp(56px,7vw,120px) clamp(20px,5vw,40px)',
+    }}>
+      <FadeUp>
+        <div style={{ textAlign:'center', marginBottom:'clamp(44px,5.5vw,72px)' }}>
+          <h2 style={{
+            fontFamily:"'Playfair Display',serif", fontWeight:900, lineHeight:1, letterSpacing:'-0.01em',
+            fontSize:'clamp(2.4rem,9vw,110px)', marginBottom:14,
+            background:'linear-gradient(160deg,#B2C9B4 0%,#50C878 40%,#2D7A4F 100%)',
+            WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', backgroundClip:'text',
+          }}>Reviews</h2>
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
+            <span style={{ color:'#F9E04B', fontSize:'clamp(1.3rem,2.8vw,2.2rem)', fontWeight:700 }}>{avg}</span>
+            <Stars value={Math.round(avg)} />
+            <span style={{ color:'#87AE8A', opacity:0.6, fontSize:'0.88rem' }}>({reviews.length} reviews)</span>
+          </div>
+        </div>
+      </FadeUp>
+
+      <div style={{ maxWidth:'72rem', margin:'0 auto', display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(270px,1fr))', gap:18, marginBottom:44 }}>
+        {reviews.map((r,i) => (
+          <FadeUp key={i} delay={i*0.07}>
+            <div style={{ background:'rgba(8,28,16,0.88)', border:'1px solid rgba(80,200,120,0.18)', borderRadius:19, padding:'clamp(16px,2.2vw,26px)' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:10 }}>
+                <div>
+                  <p style={{ color:'#D0E8D2', fontWeight:600, fontSize:'0.95rem' }}>{r.name}</p>
+                  <p style={{ color:'#87AE8A', opacity:0.5, fontSize:'0.72rem' }}>{r.date}</p>
+                </div>
+                <Stars value={r.rating} />
+              </div>
+              <p style={{ color:'#87AE8A', lineHeight:1.65, fontSize:'0.88rem', opacity:0.85 }}>{r.text}</p>
+            </div>
+          </FadeUp>
+        ))}
+      </div>
+
+      <FadeUp delay={0.2}>
+        <div style={{ maxWidth:540, margin:'0 auto', background:'rgba(8,28,16,0.92)', border:'1px solid rgba(80,200,120,0.22)', borderRadius:22, padding:'clamp(22px,3.2vw,38px)' }}>
+          <h3 style={{ color:'#D0E8D2', fontFamily:"'Playfair Display',serif", fontWeight:700, fontSize:'1.35rem', marginBottom:18 }}>Share Your Experience 🌿</h3>
+          {submitted
+            ? <p style={{ color:'#50C878', fontWeight:500 }}>Thank you! Your review has been posted. 🎉</p>
+            : <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
+                <input className="reserve-input" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="Your name"/>
+                <div>
+                  <p style={{ color:'#87AE8A', fontSize:'0.78rem', marginBottom:6 }}>Your Rating</p>
+                  <Stars value={form.rating} onChange={v=>setForm(f=>({...f,rating:v}))} />
+                </div>
+                <textarea className="reserve-input" value={form.text} onChange={e=>setForm(f=>({...f,text:e.target.value}))} rows={3} placeholder="Tell us about your visit…" style={{ resize:'vertical' }}/>
+                <CTAButton dark onClick={submit}>Post Review</CTAButton>
+              </div>
+          }
+        </div>
+      </FadeUp>
+    </section>
+  );
+};
+
+/* ── FOOTER ───────────────────────────────────────────────────── */
+const Footer = () => (
+  <footer id="contact" style={{
+    background:'#061A0E',
+    padding:'clamp(56px,7vw,96px) clamp(20px,5vw,40px) clamp(32px,4vw,48px)',
+    borderTop:'1px solid rgba(80,200,120,0.12)',
+    position:'relative', zIndex:1,
+  }}>
+    <div style={{ maxWidth:'62rem', margin:'0 auto' }}>
+      <FadeUp>
+        <h2 style={{
+          fontFamily:"'Playfair Display',serif", fontWeight:900, letterSpacing:'-0.01em',
+          textAlign:'center', fontSize:'clamp(1.9rem,6vw,68px)', marginBottom:36,
+          background:'linear-gradient(160deg,#B2C9B4 0%,#50C878 40%,#2D7A4F 100%)',
+          WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', backgroundClip:'text',
+        }}>Visit Us · Connect</h2>
+      </FadeUp>
+
+      <FadeUp delay={0.1}>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))', gap:22, marginBottom:44 }}>
+          {[
+            { icon:'📞', label:'Call Us', content: <a href="tel:9896023011" style={{ color:'#50C878', fontWeight:700, fontSize:'1.15rem', textDecoration:'none', letterSpacing:'0.04em' }}>98960 23011</a> },
+            { icon:'📸', label:'Instagram', content: <a href="https://instagram.com/goru_brahman" target="_blank" rel="noreferrer" style={{ color:'#D4A017', fontWeight:700, fontSize:'1.05rem', textDecoration:'none' }}>@goru_brahman</a> },
+            { icon:'🌿', label:'Sections', content: <p style={{ color:'#D0E8D2', fontWeight:400, fontSize:'0.88rem', lineHeight:1.6 }}>Party Hall · Marine Lounge · Classic Sitting</p> },
+          ].map(({icon,label,content}) => (
+            <div key={label} style={{ background:'rgba(8,28,16,0.72)', border:'1px solid rgba(80,200,120,0.18)', borderRadius:19, padding:22, textAlign:'center' }}>
+              <div style={{ fontSize:'2.3rem', marginBottom:9 }}>{icon}</div>
+              <p style={{ color:'#87AE8A', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:7 }}>{label}</p>
+              {content}
+            </div>
+          ))}
+        </div>
+      </FadeUp>
+
+      <FadeUp delay={0.15}>
+        <a
+          href="https://www.google.com/maps?q=28.8972,76.6262"
+          target="_blank"
+          rel="noreferrer"
+          style={{ textDecoration:'none', display:'block', marginBottom:36 }}
+        >
+          <div style={{
+            background:'rgba(8,28,16,0.72)', border:'1px solid rgba(80,200,120,0.18)',
+            borderRadius:19, padding:'clamp(18px,2.5vw,28px)', textAlign:'center',
+            transition:'border-color 0.2s, box-shadow 0.2s',
+          }}
+            onMouseEnter={e => { e.currentTarget.style.borderColor='rgba(80,200,120,0.45)'; e.currentTarget.style.boxShadow='0 0 24px rgba(80,200,120,0.1)'; }}
+            onMouseLeave={e => { e.currentTarget.style.borderColor='rgba(80,200,120,0.18)'; e.currentTarget.style.boxShadow='none'; }}
+          >
+            <div style={{ fontSize:'2.3rem', marginBottom:9 }}>📍</div>
+            <p style={{ color:'#87AE8A', fontSize:'0.72rem', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:7 }}>Find Us</p>
+            <p style={{ color:'#D0E8D2', fontWeight:500, fontSize:'0.95rem', marginBottom:6 }}>Forest Feast Café</p>
+            <p style={{ color:'#87AE8A', fontSize:'0.82rem', lineHeight:1.6, marginBottom:10 }}>
+              28.8972° N, 76.6262° E
+            </p>
+            <span style={{
+              display:'inline-block', color:'#50C878', fontSize:'0.75rem',
+              fontWeight:600, letterSpacing:'0.08em', textTransform:'uppercase',
+              border:'1px solid rgba(80,200,120,0.35)', borderRadius:999,
+              padding:'4px 14px',
+            }}>Open in Google Maps →</span>
+          </div>
+        </a>
+      </FadeUp>
+
+      <FadeUp delay={0.2}>
+        <div style={{ textAlign:'center' }}>
+          <CTAButton onClick={() => document.getElementById('reserve')?.scrollIntoView({ behavior:'smooth' })}>
+            Book Your Table 🌿
+          </CTAButton>
+          <p style={{ color:'#87AE8A', opacity:0.28, fontSize:'0.78rem', marginTop:28 }}>© 2026 Forest Feast Café · All Rights Reserved</p>
+        </div>
+      </FadeUp>
+    </div>
+  </footer>
+);
+
+/* ── STICKY SCROLL CARDS CONTROLLER ──────────────────────────── */
+/*
+ * The video shows a "card stack" scroll pattern:
+ * - Hero is sticky / pinned at top while you scroll
+ * - Each subsequent section slides up and STACKS over previous one
+ * - Cards slightly scale down as the next one arrives (pile effect)
+ * - This is achieved via sticky positioning + JS scroll-driven scale
+ */
+const StickyScrollCards = () => {
+  const cardsRef = useRef([]);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    const cards = cardsRef.current.filter(Boolean);
+
+    const onScroll = () => {
+      cards.forEach((card, i) => {
+        if (!card) return;
+        const rect = card.getBoundingClientRect();
+        const vh = window.innerHeight;
+
+        // how far past top of viewport (0 = just arrived, negative = scrolled past)
+        const overlap = vh - rect.top;
+        const progress = Math.min(1, Math.max(0, overlap / vh));
+
+        // scale down cards below the current top card (pile/stack effect)
+        const distFromTop = Math.max(0, rect.top);
+        const scaleProgress = Math.min(1, distFromTop / (vh * 0.15));
+        const scale = 0.93 + 0.07 * scaleProgress;
+
+        card.style.transform = `scale(${scale})`;
+        card.style.transformOrigin = 'top center';
+      });
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const sections = [
+    { id: 'sections-wrap', component: <SectionsSection /> },
+    { id: 'menu-wrap', component: <MenuSection /> },
+    { id: 'reserve-wrap', component: <ReservationSection /> },
+    { id: 'reviews-wrap', component: <ReviewsSection /> },
+  ];
+
+  return (
+    <div ref={rootRef}>
+      {sections.map(({ id, component }, i) => (
+        <div
+          key={id}
+          ref={el => (cardsRef.current[i] = el)}
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 10 + i,
+            borderRadius: 'clamp(32px,5vw,56px) clamp(32px,5vw,56px) 0 0',
+            marginTop: '-56px',
+            overflow: 'hidden',
+            willChange: 'transform',
+          }}
+        >
+          {component}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/* ── APP ──────────────────────────────────────────────────────── */
+export default function App() {
+  return (
+    <>
+      <FontLoader />
+      <Particles />
+
+      <div style={{ position: 'relative', overflowX: 'clip' }}>
+        {/* Hero stays sticky in background */}
+        <HeroSection />
+
+        {/* Non-stacked sections that scroll normally */}
+        <div style={{ position: 'relative', zIndex: 2 }}>
+          <MarqueeSection />
+          <MascotSection />
+          <AboutSection />
+        </div>
+
+        {/* Sticky stacking card sections */}
+        <StickyScrollCards />
+
+        <Footer />
+      </div>
+    </>
+  );
+}
